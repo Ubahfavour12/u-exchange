@@ -6,7 +6,7 @@ import { CopyAddress, Status, short } from "@/components/bits.tsx";
 import { useTx } from "@/components/useTx.ts";
 import { getApi, submit } from "@/lib/chain.ts";
 import { devFaucetPair, forgetWallet } from "@/lib/wallet.ts";
-import { UNIT, formatKobo, formatUcn, nairaForKobo } from "@/lib/units.ts";
+import { FEE_RESERVE, UNIT, formatKobo, formatUcn, nairaForKobo, spendable } from "@/lib/units.ts";
 
 export default function Dashboard() {
   return <WalletGate><Home /></WalletGate>;
@@ -16,7 +16,7 @@ function Home() {
   const { address, free, held, offers, trades, isDev, setWallet } = useApp();
   const tx = useTx();
   const me = address!;
-  const total = free + held;
+  const total = spendable(free) + held; // fee reserve is not money to cash out
   const best = offers[0]?.priceKobo;
   const mine = trades.filter((t) => t.buyer === me || t.seller === me);
   const myOffers = offers.filter((o) => o.seller === me);
@@ -26,7 +26,8 @@ function Home() {
     <div className="wrap section">
       <h1>Dashboard</h1>
       <div className="grid" style={{ marginBottom: 24 }}>
-        <div className="card pad"><div className="muted small">Available</div><div className="stat">{formatUcn(free)} UCN</div></div>
+        <div className="card pad"><div className="muted small">Available</div><div className="stat">{formatUcn(free)} UCN</div>
+          {free > 0n && <div className="muted small">{formatUcn(FEE_RESERVE)} UCN of this is kept for network fees.</div>}</div>
         <div className="card pad"><div className="muted small">In escrow (P2P)</div><div className="stat">{formatUcn(held)} UCN</div></div>
         <div className="card pad"><div className="muted small">Estimated value</div>
           <div className="stat">{best ? formatKobo(nairaForKobo(total, best)) : "—"}</div>

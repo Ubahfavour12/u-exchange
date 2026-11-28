@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { UNIT, formatKobo, formatUcn, nairaForKobo, parseNairaToKobo, parseUcn } from "./units.ts";
+import { UNIT, formatKobo, formatUcn, nairaForKobo, parseNairaToKobo, parseUcn, spendable } from "./units.ts";
 
 test("UCN parsing and formatting", () => {
   assert.equal(parseUcn("1.5"), 1_500_000_000_000n);
@@ -11,6 +11,12 @@ test("UCN parsing and formatting", () => {
   assert.equal(formatUcn(1_500_000_000_000n), "1.5");
   assert.equal(formatUcn(1234n * UNIT + 567_891_000_000n), "1,234.5678");
   assert.equal(formatUcn(0n), "0");
+});
+
+test("0.01 UCN is always kept back for fees", () => {
+  assert.equal(spendable(5n * UNIT), 5n * UNIT - UNIT / 100n);
+  assert.equal(spendable(UNIT / 100n), 0n);
+  assert.equal(spendable(0n), 0n);
 });
 
 test("naira parsing and the escrow's naira rule", () => {

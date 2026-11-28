@@ -7,7 +7,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --experimental-strip-types --test lib/*.test.ts"
+    "test": "node --experimental-strip-types --test lib/*.test.ts",
+    "test:chain": "node scripts/governance-test.cjs"
   },
   "dependencies": {
     "@polkadot/api": "^17.0.2",

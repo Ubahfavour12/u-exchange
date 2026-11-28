@@ -28,5 +28,9 @@ export function parseNairaToKobo(text: string): bigint | null {
 export const formatKobo = (kobo: bigint) =>
   "₦" + (kobo / 100n).toLocaleString("en-NG") + "." + (kobo % 100n).toString().padStart(2, "0");
 
+/** Kept back from Send/Sell so the wallet can always pay network fees (also the size of the KYC fee top-up). */
+export const FEE_RESERVE = UNIT / 100n; // 0.01 UCN
+export const spendable = (free: bigint) => (free > FEE_RESERVE ? free - FEE_RESERVE : 0n);
+
 /** Same rule as the chain's escrow: naira owed, rounded down. Keep in step with pallet `naira_for`. */
 export const nairaForKobo = (amount: bigint, priceKobo: bigint) => (amount * priceKobo) / UNIT;

@@ -6,7 +6,7 @@ import { WalletGate } from "@/components/WalletGate.tsx";
 import { short } from "@/components/bits.tsx";
 import { useTx } from "@/components/useTx.ts";
 import { getApi, submit } from "@/lib/chain.ts";
-import { UNIT, formatKobo, formatUcn, nairaForKobo, parseNairaToKobo, parseUcn } from "@/lib/units.ts";
+import { FEE_RESERVE, UNIT, formatKobo, formatUcn, nairaForKobo, parseNairaToKobo, parseUcn, spendable } from "@/lib/units.ts";
 
 export default function P2pPage() {
   return <WalletGate><Suspense><P2p /></Suspense></WalletGate>;
@@ -90,7 +90,7 @@ function Sell() {
   const units = parseUcn(amount);
   const kobo = parseNairaToKobo(price);
   const minUnits = parseUcn(min);
-  const problem = !amount || !price ? "" : !units ? "Enter an amount like 100." : units > free ? "More than your available UCN." :
+  const problem = !amount || !price ? "" : !units ? "Enter an amount like 100." : units > spendable(free) ? `More than you can sell: ${formatUcn(FEE_RESERVE)} UCN is kept for network fees.` :
     !kobo ? "Enter a price like 1500." : !minUnits || minUnits < UNIT / 1000n ? "Minimum trade must be at least 0.001 UCN." :
     minUnits > units ? "Minimum trade can't be more than the amount." : "";
   const mine = offers.filter((o) => o.seller === address);
@@ -103,7 +103,7 @@ function Sell() {
         setAmount(""); setPrice("");
       }, "Offer posted. Your UCN is locked in escrow until it sells or you cancel."); }}>
         <h2>Post a sell offer</h2>
-        <p className="small muted">Available: {formatUcn(free)} UCN</p>
+        <p className="small muted">You can sell: {formatUcn(spendable(free))} UCN ({formatUcn(FEE_RESERVE)} UCN kept for network fees)</p>
         <div className="field"><label htmlFor="s-amt">UCN to sell</label><input id="s-amt" inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
         <div className="field"><label htmlFor="s-price">Price per UCN (₦)</label><input id="s-price" inputMode="decimal" required value={price} onChange={(e) => setPrice(e.target.value)} placeholder="1500" /></div>
         <div className="field"><label htmlFor="s-min">Minimum per trade (UCN)</label><input id="s-min" inputMode="decimal" required value={min} onChange={(e) => setMin(e.target.value)} /></div>
