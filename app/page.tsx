@@ -1,11 +1,13 @@
 "use client";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { useApp } from "@/components/Providers.tsx";
 import { WalletGate } from "@/components/WalletGate.tsx";
 import { CopyAddress, Status, short } from "@/components/bits.tsx";
 import { useTx } from "@/components/useTx.ts";
 import { getApi, submit } from "@/lib/chain.ts";
 import { devFaucetPair, forgetWallet } from "@/lib/wallet.ts";
+import { callKyc, type KycStatus } from "@/lib/kyc.ts";
 import { FEE_RESERVE, UNIT, formatKobo, formatUcn, nairaForKobo, spendable } from "@/lib/units.ts";
 
 export default function Dashboard() {
@@ -13,7 +15,9 @@ export default function Dashboard() {
 }
 
 function Home() {
-  const { address, free, held, offers, trades, isDev, setWallet } = useApp();
+  const { address, pair, free, held, offers, trades, isDev, setWallet } = useApp();
+  const [kyc, setKyc] = useState<KycStatus["status"] | null>(null);
+  useEffect(() => { callKyc<KycStatus>(pair!, "status").then((s) => setKyc(s.status), () => setKyc(null)); }, [pair]);
   const tx = useTx();
   const me = address!;
   const total = spendable(free) + held; // fee reserve is not money to cash out
@@ -33,6 +37,10 @@ function Home() {
           <div className="stat">{best ? formatKobo(nairaForKobo(total, best)) : "—"}</div>
           <div className="muted small">{best ? `at the best P2P price, ${formatKobo(best)} per UCN` : "No P2P offers yet"}</div></div>
       </div>
+
+      {kyc && kyc !== "verified" && <div className="notice warn" style={{ marginBottom: 24 }}>
+        {kyc === "pending" ? "Your identity check is being reviewed." : <>Verify your identity to trade P2P and get a free 0.01 UCN fee credit. <Link href="/verify">Verify now →</Link></>}
+      </div>}
 
       {active.length > 0 && <div className="notice" style={{ marginBottom: 24 }}>
         You have {active.length} active trade{active.length > 1 ? "s" : ""}. <Link href={`/trades/${active[0].id}`}>Open the latest →</Link>

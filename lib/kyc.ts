@@ -1,0 +1,32 @@
+"use client";
+import type { KeyringPair } from "@polkadot/keyring/types";
+import { stringToU8a, u8aToHex } from "@polkadot/util";
+import { signedBody } from "@/supabase/functions/uex-kyc/signed.ts";
+
+export const KYC_URL =
+  process.env.NEXT_PUBLIC_KYC_URL ?? "https://bymmnznfkloyngjrmnzs.supabase.co/functions/v1/uex-kyc";
+
+export type KycStatus = { status: "none" | "pending" | "verified" | "rejected"; reject_reason?: string; topup_status?: string };
+
+/** Sends a request signed by the user's wallet. Throws the server's own message on failure. */
+export async function callKyc<T>(pair: KeyringPair, action: string, data: unknown = {}): Promise<T> {
+  const res = await fetch(KYC_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: await signedBody(pair.address, action, data, (m) => u8aToHex(pair.sign(stringToU8a(m)))),
+  });
+  const body = await res.json().catch(() => ({ error: "Couldn't reach U-Exchange. Check your connection." }));
+  if (!res.ok) throw new Error(body.error ?? "Something went wrong.");
+  return body as T;
+}
+
+/** Shrinks a phone photo to a JPEG of at most 1600px a side, so uploads stay small (server limit is 3 MB). */
+export async function toJpeg(file: File, maxSide = 1600): Promise<string> {
+  const img = await createImageBitmap(file);
+  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.width * scale);
+  canvas.height = Math.round(img.height * scale);
+  canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
