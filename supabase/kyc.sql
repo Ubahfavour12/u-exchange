@@ -44,3 +44,39 @@ revoke all on public.uex_kyc, public.uex_staff, public.uex_used_signatures from 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('uex-kyc', 'uex-kyc', false, 3145728, array['image/jpeg'])
 on conflict (id) do nothing;
+
+-- v2: provider flags, trade limits, fee-credit refills, bank accounts, dispute evidence.
+alter table public.uex_kyc
+  add column if not exists verified_at timestamptz,
+  add column if not exists flag_reason text check (char_length(flag_reason) <= 300), -- why the ID provider sent it to staff
+  add column if not exists limit_override_kobo bigint check (limit_override_kobo > 0), -- staff-raised per-trade limit
+  add column if not exists last_refill_at timestamptz;
+
+-- The seller's one payout account. Name must match the verified KYC name (checked by the server function).
+create table if not exists public.uex_bank_accounts (
+  wallet text primary key references public.uex_kyc(wallet) on delete cascade,
+  bank_name text not null check (char_length(bank_name) between 2 and 80),
+  account_number text not null check (account_number ~ '^[0-9]{10}$'),
+  account_name text not null check (char_length(account_name) between 3 and 120),
+  updated_at timestamptz not null default now()
+);
+
+-- Dispute evidence; files live in the private "uex-evidence" bucket.
+create table if not exists public.uex_evidence (
+  id uuid primary key default gen_random_uuid(),
+  trade_id bigint not null,
+  wallet text not null,
+  kind text not null check (kind in ('bank_statement', 'transfer_receipt', 'chat_screenshot')),
+  path text not null,
+  note text check (char_length(note) <= 500),
+  created_at timestamptz not null default now()
+);
+create index if not exists uex_evidence_trade on public.uex_evidence (trade_id);
+
+alter table public.uex_bank_accounts enable row level security;
+alter table public.uex_evidence enable row level security;
+revoke all on public.uex_bank_accounts, public.uex_evidence from anon, authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('uex-evidence', 'uex-evidence', false, 5242880, array['image/jpeg', 'application/pdf'])
+on conflict (id) do nothing;

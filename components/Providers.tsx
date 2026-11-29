@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { KeyringPair } from "@polkadot/keyring/types";
 import { getApi } from "@/lib/chain.ts";
 import { storedAddress } from "@/lib/wallet.ts";
+import { callKyc, type KycStatus } from "@/lib/kyc.ts";
 
 export type Offer = { id: number; seller: string; remaining: bigint; priceKobo: bigint; minTrade: bigint };
 export type TradeStatus = "Open" | "Paid" | "Disputed" | "Released" | "Cancelled" | "Refunded";
@@ -23,6 +24,9 @@ type Ctx = {
   held: bigint;
   offers: Offer[];
   trades: Trade[];
+  /** Identity check for the unlocked wallet; null until loaded or if it couldn't be loaded. */
+  kyc: KycStatus | null;
+  refreshKyc: () => void;
 };
 
 const C = createContext<Ctx | null>(null);
@@ -40,6 +44,11 @@ export function Providers({ children }: { children: ReactNode }) {
   const [held, setHeld] = useState(0n);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
+  const [kyc, setKyc] = useState<KycStatus | null>(null);
+  const refreshKyc = useCallback(() => {
+    if (pair) callKyc<KycStatus>(pair, "status").then(setKyc, () => setKyc(null));
+  }, [pair]);
+  useEffect(() => { setKyc(null); refreshKyc(); }, [refreshKyc]);
 
   useEffect(() => setAddress(storedAddress()), []);
 
@@ -92,7 +101,7 @@ export function Providers({ children }: { children: ReactNode }) {
   }, [address]);
 
   return (
-    <C.Provider value={{ address, pair, setWallet, connected, chainName, isDev: /development/i.test(chainName), block, free, held, offers, trades }}>
+    <C.Provider value={{ address, pair, setWallet, connected, chainName, isDev: /development/i.test(chainName), block, free, held, offers, trades, kyc, refreshKyc }}>
       {children}
     </C.Provider>
   );

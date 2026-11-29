@@ -10,7 +10,7 @@ export default function VerifyPage() {
 }
 
 function Verify() {
-  const { pair } = useApp();
+  const { pair, refreshKyc } = useApp();
   const [kyc, setKyc] = useState<KycStatus | null>(null);
   const [f, setF] = useState({ fullName: "", dateOfBirth: "", phone: "", nin: "" });
   const [idPhoto, setIdPhoto] = useState<File | null>(null);
@@ -36,7 +36,9 @@ function Verify() {
       {(kyc?.status === "none" || kyc?.status === "rejected") && (
         <form className="card pad" style={{ marginTop: 16 }} onSubmit={(e) => { e.preventDefault(); tx.run(async () => {
           const data = { ...f, idPhoto: await toJpeg(idPhoto!), selfie: await toJpeg(selfie!) };
-          setKyc(await callKyc<KycStatus>(pair!, "submit", data));
+          await callKyc(pair!, "submit", data);
+          setKyc(await callKyc<KycStatus>(pair!, "status"));
+          refreshKyc();
         }); }}>
           <div className="field"><label htmlFor="k-name">Full name (as on your ID)</label><input id="k-name" required autoComplete="name" value={f.fullName} onChange={set("fullName")} /></div>
           <div className="row">

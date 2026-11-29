@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useApp } from "./Providers.tsx";
 
-const LINKS = [["/", "Dashboard"], ["/p2p", "P2P"], ["/send", "Send"], ["/receive", "Receive"], ["/verify", "Verify"]] as const;
+const LINKS = [["/", "Dashboard"], ["/p2p", "P2P"], ["/send", "Send"], ["/receive", "Receive"], ["/verify", "Verify"], ["/bank", "Bank"]] as const;
 
 export function Header() {
   const path = usePathname();

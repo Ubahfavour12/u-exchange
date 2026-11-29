@@ -1,12 +1,15 @@
 "use client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import { useApp } from "@/components/Providers.tsx";
 import { WalletGate } from "@/components/WalletGate.tsx";
 import { Status } from "@/components/bits.tsx";
 import { useTx } from "@/components/useTx.ts";
 import { getApi, submit } from "@/lib/chain.ts";
 import { formatKobo, formatUcn } from "@/lib/units.ts";
+import { callKyc, fileToDataUrl, toJpeg } from "@/lib/kyc.ts";
+import { EVIDENCE, evidenceLabel } from "@/lib/evidence.ts";
 
 const SECONDS_PER_BLOCK = 6;
 
@@ -18,6 +21,7 @@ function TradeView() {
   const { id } = useParams<{ id: string }>();
   const { trades, address, pair, block } = useApp();
   const tx = useTx();
+  const [evidenceCount, setEvidenceCount] = useState(0);
   const t = trades.find((x) => x.id === Number(id));
   if (!t) return <div className="wrap section"><h1>Trade #{id}</h1><p className="muted">Loading from uchain… If this doesn't appear, the trade doesn't exist.</p><Link href="/">Back to dashboard</Link></div>;
 
@@ -39,6 +43,7 @@ function TradeView() {
         <table className="costs"><tbody>
           <tr><td>UCN</td><td>{formatUcn(t.amount)} UCN</td></tr>
           <tr><td>Naira to pay</td><td><strong>{formatKobo(t.nairaKobo)}</strong></td></tr>
+          <tr><td>Trading fee</td><td>₦0.00 (free during launch)</td></tr>
           <tr><td>You are</td><td>{role ?? "viewer"}</td></tr>
           {t.status === "Open" && <tr><td>Time left to pay</td><td>{expired ? "Expired" : `${Math.floor(left / 60)} min ${left % 60}s`}</td></tr>}
         </tbody></table>
@@ -47,8 +52,7 @@ function TradeView() {
       {role && t.status === "Open" && role === "buyer" && <div className="card pad" style={{ marginBottom: 16 }}>
         <h2>1. Pay the seller</h2>
         <p>Send exactly <strong>{formatKobo(t.nairaKobo)}</strong> from a bank account in your own name.</p>
-        {/* shortcut: seller bank details need the U-Exchange database (paid Supabase); until then the parties exchange them off-app. */}
-        <p className="notice warn">Seller bank details will show here once the U-Exchange database is connected. Never pay a different account name from the seller's verified name.</p>
+        <SellerBank tradeId={t.id} />
         <h2 style={{ marginTop: 16 }}>2. Tell the seller you've paid</h2>
         <div className="row">
           <button className="btn" disabled={tx.busy || expired} onClick={act("markPaid", "Marked as paid. The seller will now check their bank and release your UCN.", "Only confirm after the money has left your account. Marking paid without paying can get your account banned. Continue?")}>I've paid</button>
@@ -67,16 +71,71 @@ function TradeView() {
 
       {role && t.status === "Paid" && <div className="card pad" style={{ marginBottom: 16 }}>
         <h2>Problem?</h2>
-        <p className="small">If the money hasn't arrived or the seller won't release, open a dispute. U-Exchange will review the evidence and decide who gets the UCN.</p>
-        <button className="btn danger" disabled={tx.busy} onClick={act("dispute", "Dispute opened. U-Exchange support will contact you.", "Open a dispute for this trade?")}>Open dispute</button>
+        <p className="small">If the money hasn't arrived or the seller won't release, open a dispute. Three U-Exchange arbiters review the evidence, and 2 of 3 must agree on who gets the UCN.</p>
+        <Evidence tradeId={t.id} onCount={setEvidenceCount} />
+        <button className="btn danger" style={{ marginTop: 12 }} disabled={tx.busy || evidenceCount === 0} onClick={act("dispute", "Dispute opened. The arbiters will review your evidence.", "Open a dispute for this trade?")}>Open dispute</button>
+        {evidenceCount === 0 && <p className="small muted">Add at least one piece of evidence first.</p>}
       </div>}
 
-      {t.status === "Disputed" && <p className="notice warn">This trade is in dispute. U-Exchange support is reviewing it, and the UCN stays locked until they decide.</p>}
-      {t.status === "Released" && <p className="notice">Complete: {formatUcn(t.amount)} UCN went to the buyer.</p>}
+      {t.status === "Disputed" && <p className="notice warn">This trade is in dispute. The arbiters are reviewing it, and the UCN stays locked until they decide.</p>}
+      {t.status === "Disputed" && role && <div className="card pad" style={{ marginBottom: 16 }}><h2>Add more evidence</h2><Evidence tradeId={t.id} onCount={setEvidenceCount} /></div>}
+      {t.status === "Released" && <p className="notice">Complete: {formatUcn(t.amount)} UCN went to the buyer.{t.nairaKobo >= 500_000n && role ? " Your network-fee credit will be topped back up to 0.01 UCN (at most once a day)." : ""}</p>}
       {(t.status === "Cancelled" || t.status === "Refunded") && <p className="notice">This trade was {t.status.toLowerCase()}. The UCN went back to the seller.</p>}
 
       {tx.done && <p className="notice" role="status">{tx.done}</p>}
       {tx.error && <p className="error" role="alert">{tx.error}</p>}
+    </div>
+  );
+}
+
+/** The seller's payout account. The server checks on uchain that you are this open trade's buyer. */
+function SellerBank({ tradeId }: { tradeId: number }) {
+  const { pair } = useApp();
+  const [bank, setBank] = useState<{ bank_name: string; account_number: string; account_name: string } | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { callKyc<NonNullable<typeof bank>>(pair!, "trade_bank", { tradeId }).then(setBank, (e) => setErr(e.message)); }, [pair, tradeId]);
+  if (err) return <p className="notice warn">{err}</p>;
+  if (!bank) return <p className="muted small">Loading the seller's account…</p>;
+  return (
+    <table className="costs" style={{ marginBottom: 8 }}><tbody>
+      <tr><td>Bank</td><td><strong>{bank.bank_name}</strong></td></tr>
+      <tr><td>Account number</td><td className="mono"><strong>{bank.account_number}</strong></td></tr>
+      <tr><td>Account name</td><td>{bank.account_name} <span className="pill Released">matches verified ID</span></td></tr>
+    </tbody></table>
+  );
+}
+
+/** Upload and list your own evidence for this trade (private: only you and the arbiters see it). */
+function Evidence({ tradeId, onCount }: { tradeId: number; onCount: (n: number) => void }) {
+  const { pair } = useApp();
+  const [items, setItems] = useState<{ id: string; kind: string; note: string | null; url?: string }[]>([]);
+  const [kind, setKind] = useState("bank_statement");
+  const [file, setFile] = useState<File | null>(null);
+  const [note, setNote] = useState("");
+  const tx = useTx();
+  const load = () => callKyc<typeof items>(pair!, "evidence_list", { tradeId }).then((r) => { setItems(r); onCount(r.length); }, () => {});
+  useEffect(() => { load(); }, [tradeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div>
+      <p className="small"><strong>What counts as evidence:</strong></p>
+      <ul className="small">{EVIDENCE.map((e) => <li key={e.kind}>{e.label}: <strong>{e.strength}</strong></li>)}</ul>
+      {items.length > 0 && <ul className="list-check small">{items.map((i) => <li key={i.id}><a href={i.url} target="_blank" rel="noreferrer">{evidenceLabel(i.kind)}</a>{i.note ? `: ${i.note}` : ""}</li>)}</ul>}
+      <form className="row" style={{ alignItems: "flex-end" }} onSubmit={(e) => { e.preventDefault(); tx.run(async () => {
+        const data = file!.type === "application/pdf" ? await fileToDataUrl(file!) : await toJpeg(file!);
+        await callKyc(pair!, "evidence_add", { tradeId, kind, note, file: data });
+        setFile(null); setNote(""); (e.target as HTMLFormElement).reset();
+        await load();
+      }, "Evidence added."); }}>
+        <div className="field" style={{ marginBottom: 0 }}><label htmlFor={`ev-kind-${tradeId}`}>Type</label>
+          <select id={`ev-kind-${tradeId}`} value={kind} onChange={(e) => setKind(e.target.value)}>{EVIDENCE.map((e) => <option key={e.kind} value={e.kind}>{e.label}</option>)}</select></div>
+        <div className="field" style={{ marginBottom: 0 }}><label htmlFor={`ev-file-${tradeId}`}>File (PDF or photo, max 5 MB)</label>
+          <input id={`ev-file-${tradeId}`} type="file" accept="application/pdf,image/*" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></div>
+        <div className="field" style={{ marginBottom: 0 }}><label htmlFor={`ev-note-${tradeId}`}>Note (optional)</label>
+          <input id={`ev-note-${tradeId}`} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. reference 0123456789" /></div>
+        <button className="btn secondary" style={{ flex: "0 0 auto" }} disabled={tx.busy || !file}>{tx.busy ? "Uploading…" : "Add evidence"}</button>
+      </form>
+      {tx.error && <p className="error" role="alert">{tx.error}</p>}
+      {tx.done && <p className="small" role="status">{tx.done}</p>}
     </div>
   );
 }

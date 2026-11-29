@@ -1,13 +1,11 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import { useApp } from "@/components/Providers.tsx";
 import { WalletGate } from "@/components/WalletGate.tsx";
 import { CopyAddress, Status, short } from "@/components/bits.tsx";
 import { useTx } from "@/components/useTx.ts";
 import { getApi, submit } from "@/lib/chain.ts";
 import { devFaucetPair, forgetWallet } from "@/lib/wallet.ts";
-import { callKyc, type KycStatus } from "@/lib/kyc.ts";
 import { FEE_RESERVE, UNIT, formatKobo, formatUcn, nairaForKobo, spendable } from "@/lib/units.ts";
 
 export default function Dashboard() {
@@ -15,9 +13,8 @@ export default function Dashboard() {
 }
 
 function Home() {
-  const { address, pair, free, held, offers, trades, isDev, setWallet } = useApp();
-  const [kyc, setKyc] = useState<KycStatus["status"] | null>(null);
-  useEffect(() => { callKyc<KycStatus>(pair!, "status").then((s) => setKyc(s.status), () => setKyc(null)); }, [pair]);
+  const { address, free, held, offers, trades, isDev, setWallet, kyc: k } = useApp();
+  const kyc = k?.status;
   const tx = useTx();
   const me = address!;
   const total = spendable(free) + held; // fee reserve is not money to cash out

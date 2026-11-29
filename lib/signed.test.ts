@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Keyring } from "@polkadot/keyring";
 import { cryptoWaitReady, signatureVerify } from "@polkadot/util-crypto";
 import { u8aToHex, stringToU8a } from "@polkadot/util";
-import { ageOn, isFresh, messageFor, normalisePhone } from "../supabase/functions/uex-kyc/signed.ts";
+import { ageOn, decodeTrade, isFresh, messageFor, namesMatch, normalisePhone, tradeLimitKobo, tradeStorageKey } from "../supabase/functions/uex-kyc/signed.ts";
 
 test("a wallet signature verifies only for the exact request it signed", async () => {
   await cryptoWaitReady();
@@ -39,4 +39,19 @@ test("age from date of birth", () => {
   assert.equal(ageOn("2008-11-29", today), 17);
   assert.ok(Number.isNaN(ageOn("2000-02-31", today)));
   assert.ok(Number.isNaN(ageOn("28/11/2000", today)));
+});
+
+test("trade limits: ₦200k for 5 days, then ₦5m, staff override wins, unverified 0", () => {
+  const t0 = Date.parse("2026-11-01T00:00:00Z"), day = 86_400_000;
+  assert.equal(tradeLimitKobo(null, t0), 0);
+  assert.equal(tradeLimitKobo("2026-11-01T00:00:00Z", t0 + 4 * day), 20_000_000);
+  assert.equal(tradeLimitKobo("2026-11-01T00:00:00Z", t0 + 5 * day), 500_000_000);
+  assert.equal(tradeLimitKobo("2026-11-01T00:00:00Z", t0, 2_000_000_000), 2_000_000_000);
+});
+
+test("bank account name must match the verified name", () => {
+  assert.ok(namesMatch("Adaeze Test Okafor", "OKAFOR ADAEZE TEST"));
+  assert.ok(namesMatch("Okafor, Adaeze-Test", "adaeze test okafor"));
+  assert.ok(!namesMatch("Adaeze Okafor", "Adaeze Test Okafor"));
+  assert.ok(!namesMatch("", ""));
 });

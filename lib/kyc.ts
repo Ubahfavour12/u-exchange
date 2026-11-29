@@ -6,7 +6,10 @@ import { signedBody } from "@/supabase/functions/uex-kyc/signed.ts";
 export const KYC_URL =
   process.env.NEXT_PUBLIC_KYC_URL ?? "https://bymmnznfkloyngjrmnzs.supabase.co/functions/v1/uex-kyc";
 
-export type KycStatus = { status: "none" | "pending" | "verified" | "rejected"; reject_reason?: string; topup_status?: string };
+export type KycStatus = {
+  status: "none" | "pending" | "verified" | "rejected"; reject_reason?: string; topup_status?: string;
+  verified_at?: string; limit_kobo: number; // per-trade naira limit in kobo (0 = not verified)
+};
 
 /** Sends a request signed by the user's wallet. Throws the server's own message on failure. */
 export async function callKyc<T>(pair: KeyringPair, action: string, data: unknown = {}): Promise<T> {
@@ -30,3 +33,11 @@ export async function toJpeg(file: File, maxSide = 1600): Promise<string> {
   canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL("image/jpeg", 0.85);
 }
+
+/** Any file as a data URL (PDF evidence is sent as-is). */
+export const fileToDataUrl = (file: File) => new Promise<string>((ok, no) => {
+  const r = new FileReader();
+  r.onload = () => ok(String(r.result));
+  r.onerror = () => no(new Error("Couldn't read that file."));
+  r.readAsDataURL(file);
+});
