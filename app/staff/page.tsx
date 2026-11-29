@@ -4,14 +4,69 @@ import { useApp } from "@/components/Providers.tsx";
 import { WalletGate } from "@/components/WalletGate.tsx";
 import { useTx } from "@/components/useTx.ts";
 import { callKyc } from "@/lib/kyc.ts";
+import { ARBITER_RULES, EVIDENCE, evidenceLabel } from "@/lib/evidence.ts";
+import { formatKobo } from "@/lib/units.ts";
+import { short } from "@/components/bits.tsx";
 
 type Application = {
   wallet: string; full_name: string; date_of_birth: string; phone: string; nin: string; status: string;
-  submitted_at: string; topup_status: string; topup_error: string | null; id_photo_url?: string; selfie_url?: string;
+  submitted_at: string; topup_status: string; topup_error: string | null; flag_reason: string | null; id_photo_url?: string; selfie_url?: string;
 };
 
 export default function StaffPage() {
-  return <WalletGate><Staff /></WalletGate>;
+  const [tab, setTab] = useState<"kyc" | "disputes">("kyc");
+  return (
+    <WalletGate>
+      <div className="wrap" style={{ paddingTop: 24 }}>
+        <div className="row" role="tablist" style={{ gap: 8 }}>
+          {(["kyc", "disputes"] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={`btn ${tab === t ? "" : "ghost"}`} style={{ flex: "0 0 auto" }} onClick={() => setTab(t)}>{t === "kyc" ? "KYC review" : "Disputes"}</button>)}
+        </div>
+      </div>
+      {tab === "kyc" ? <Staff /> : <Disputes />}
+    </WalletGate>
+  );
+}
+
+type Dispute = {
+  trade: { id: number; status: string; seller?: string; buyer?: string; nairaKobo?: number };
+  evidence: { id: string; wallet: string; kind: string; note: string | null; url?: string; created_at: string }[];
+};
+
+/** Disputed trades with both sides' evidence. The vote itself happens on uchain (2 of 3 arbiters). */
+function Disputes() {
+  const { pair } = useApp();
+  const [list, setList] = useState<Dispute[] | null>(null);
+  const tx = useTx();
+  const load = () => tx.run(async () => setList(await callKyc<Dispute[]>(pair!, "staff_disputes")));
+  useEffect(() => { load(); }, [pair]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="wrap section">
+      <h1>Disputes</h1>
+      <div className="card pad" style={{ marginBottom: 16 }}>
+        <h2>Rules for arbiters</h2>
+        <ul>{ARBITER_RULES.map((r) => <li key={r}>{r}</li>)}</ul>
+        <p className="small"><strong>Evidence strength:</strong> {EVIDENCE.map((e) => `${e.label} (${e.strength})`).join(" · ")}</p>
+        <p className="small muted">To decide, an arbiter proposes <code>p2pEscrow.resolveDispute(trade, toBuyer)</code> to the Arbiters group on uchain; a second arbiter votes yes; then anyone closes the vote.</p>
+      </div>
+      <button className="btn ghost" onClick={load} disabled={tx.busy}>Refresh</button>
+      {tx.error && <p className="error" role="alert">{tx.error}</p>}
+      {list?.length === 0 && <p className="muted" style={{ marginTop: 16 }}>No open disputes.</p>}
+      {list?.map(({ trade, evidence }) => (
+        <div key={trade.id} className="card pad" style={{ marginTop: 16 }}>
+          <h2>Trade #{trade.id} <span className="pill Disputed">{trade.status}</span></h2>
+          {trade.seller && <p className="small">Seller <span className="mono">{short(trade.seller)}</span> · Buyer <span className="mono">{short(trade.buyer!)}</span> · {formatKobo(BigInt(trade.nairaKobo!))}</p>}
+          <table className="table"><thead><tr><th>From</th><th>Evidence</th><th>Note</th><th>Added</th></tr></thead><tbody>
+            {evidence.map((e) => <tr key={e.id}>
+              <td>{e.wallet === trade.buyer ? "Buyer" : e.wallet === trade.seller ? "Seller" : <span className="mono">{short(e.wallet)}</span>}</td>
+              <td><a href={e.url} target="_blank" rel="noreferrer">{evidenceLabel(e.kind)}</a></td>
+              <td>{e.note}</td>
+              <td className="small">{new Date(e.created_at).toLocaleString("en-NG")}</td>
+            </tr>)}
+          </tbody></table>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function Staff() {
@@ -30,6 +85,7 @@ function Staff() {
   return (
     <div className="wrap section">
       <h1>KYC review</h1>
+      <p className="small muted">Only applications the automatic ID check flags come here. Until a provider (Dojah or Smile ID) is connected, that's every application.</p>
       <p className="muted">Check that the name, date of birth and NIN match the ID photo, and that the selfie shows the same person holding the same ID. Photo links expire after 60 seconds: press Refresh to reload them.</p>
       <button className="btn ghost" onClick={load} disabled={tx.busy}>Refresh</button>
       {tx.error && <p className="error" role="alert">{tx.error}</p>}
@@ -37,6 +93,7 @@ function Staff() {
       {apps?.length === 0 && <p className="muted" style={{ marginTop: 16 }}>Nothing waiting.</p>}
       {apps?.map((a) => (
         <div key={a.wallet} className="card pad" style={{ marginTop: 16 }}>
+          {a.flag_reason && <p className="notice warn small">Flagged: {a.flag_reason}</p>}
           <div className="layout" style={{ gridTemplateColumns: "1fr 1fr" }}>
             <table className="costs"><tbody>
               <tr><td>Name</td><td><strong>{a.full_name}</strong></td></tr>
