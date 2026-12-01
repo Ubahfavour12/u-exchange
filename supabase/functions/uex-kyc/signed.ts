@@ -36,10 +36,10 @@ export function ageOn(dob: string, today: Date): number {
 }
 
 /** The JSON body for a request to uex-kyc, signed with `sign` (the wallet's signer, returning hex). */
-export async function signedBody(wallet: string, action: string, data: unknown, sign: (message: string) => string) {
+export async function signedBody(wallet: string, action: string, data: unknown, sign: (message: string) => string | Promise<string>) {
   const ts = Date.now();
   const payload = JSON.stringify(data);
-  return JSON.stringify({ action, wallet, ts, payload, signature: sign(await messageFor(action, wallet, ts, payload)) });
+  return JSON.stringify({ action, wallet, ts, payload, signature: await sign(await messageFor(action, wallet, ts, payload)) });
 }
 
 // ---- Trade limits (naira, in kobo) ----

@@ -32,13 +32,13 @@ type Dispute = {
   evidence: { id: string; wallet: string; kind: string; note: string | null; url?: string; created_at: string }[];
 };
 
-/** Disputed trades with both sides' evidence. The vote itself happens on uchain (2 of 3 arbiters). */
+/** Disputed trades with both sides' evidence. The vote itself happens in the escrow contract (2 of 3 arbiters). */
 function Disputes() {
-  const { pair } = useApp();
+  const { account } = useApp();
   const [list, setList] = useState<Dispute[] | null>(null);
   const tx = useTx();
-  const load = () => tx.run(async () => setList(await callKyc<Dispute[]>(pair!, "staff_disputes")));
-  useEffect(() => { load(); }, [pair]); // eslint-disable-line react-hooks/exhaustive-deps
+  const load = () => tx.run(async () => setList(await callKyc<Dispute[]>(account!, "staff_disputes")));
+  useEffect(() => { load(); }, [account]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="wrap section">
       <h1>Disputes</h1>
@@ -46,7 +46,7 @@ function Disputes() {
         <h2>Rules for arbiters</h2>
         <ul>{ARBITER_RULES.map((r) => <li key={r}>{r}</li>)}</ul>
         <p className="small"><strong>Evidence strength:</strong> {EVIDENCE.map((e) => `${e.label} (${e.strength})`).join(" · ")}</p>
-        <p className="small muted">To decide, an arbiter proposes <code>p2pEscrow.resolveDispute(trade, toBuyer)</code> to the Arbiters group on uchain; a second arbiter votes yes; then anyone closes the vote.</p>
+        <p className="small muted">To decide, each arbiter calls <code>voteDispute(trade, toBuyer)</code> on that network's escrow contract from their arbiter wallet. The trade settles automatically once 2 of 3 agree.</p>
       </div>
       <button className="btn ghost" onClick={load} disabled={tx.busy}>Refresh</button>
       {tx.error && <p className="error" role="alert">{tx.error}</p>}
@@ -70,16 +70,16 @@ function Disputes() {
 }
 
 function Staff() {
-  const { pair } = useApp();
+  const { account } = useApp();
   const [apps, setApps] = useState<Application[] | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const tx = useTx();
-  const load = () => tx.run(async () => setApps(await callKyc<Application[]>(pair!, "staff_list")));
-  useEffect(() => { load(); }, [pair]); // eslint-disable-line react-hooks/exhaustive-deps
+  const load = () => tx.run(async () => setApps(await callKyc<Application[]>(account!, "staff_list")));
+  useEffect(() => { load(); }, [account]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const review = (wallet: string, approve: boolean) => tx.run(async () => {
-    await callKyc(pair!, "staff_review", { wallet, approve, reason: reasons[wallet] ?? "" });
-    setApps(await callKyc<Application[]>(pair!, "staff_list"));
+    await callKyc(account!, "staff_review", { wallet, approve, reason: reasons[wallet] ?? "" });
+    setApps(await callKyc<Application[]>(account!, "staff_list"));
   }, approve ? "Approved." : "Rejected.");
 
   return (

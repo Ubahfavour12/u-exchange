@@ -17,11 +17,11 @@ export default function BankPage() {
 }
 
 function BankForm() {
-  const { pair, kyc } = useApp();
+  const { account, kyc } = useApp();
   const [saved, setSaved] = useState<Bank | null | undefined>(undefined);
   const [f, setF] = useState({ bankName: "", other: "", accountNumber: "", accountName: "" });
   const tx = useTx();
-  useEffect(() => { if (pair && kyc?.status === "verified") callKyc<Bank | null>(pair, "bank_get").then(setSaved, () => setSaved(null)); }, [pair, kyc?.status]);
+  useEffect(() => { if (account && kyc?.status === "verified") callKyc<Bank | null>(account, "bank_get").then(setSaved, () => setSaved(null)); }, [account, kyc?.status]);
 
   if (kyc && kyc.status !== "verified") return <div className="wrap section" style={{ maxWidth: 560 }}><h1>Bank account</h1>
     <p className="notice warn">Verify your identity first: the account name must match your verified name. <Link href="/verify">Verify now →</Link></p></div>;
@@ -37,8 +37,8 @@ function BankForm() {
       </div>}
       <form className="card pad" onSubmit={(e) => { e.preventDefault(); tx.run(async () => {
         const data = { bankName: f.bankName === "Other" ? f.other : f.bankName, accountNumber: f.accountNumber, accountName: f.accountName };
-        await callKyc(pair!, "bank_save", data);
-        setSaved(await callKyc<Bank | null>(pair!, "bank_get"));
+        await callKyc(account!, "bank_save", data);
+        setSaved(await callKyc<Bank | null>(account!, "bank_get"));
       }, "Bank account saved."); }}>
         <h2>{saved ? "Change account" : "Add account"}</h2>
         <div className="field"><label htmlFor="b-bank">Bank</label>

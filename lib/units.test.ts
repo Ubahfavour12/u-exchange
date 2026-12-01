@@ -1,30 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { UNIT, formatKobo, formatUcn, nairaForKobo, parseNairaToKobo, parseUcn, spendable } from "./units.ts";
+import { formatAmount, formatKobo, nairaForKobo, parseAmount, parseNairaToKobo } from "./units.ts";
 
-test("UCN parsing and formatting", () => {
-  assert.equal(parseUcn("1.5"), 1_500_000_000_000n);
-  assert.equal(parseUcn("1,000"), 1000n * UNIT);
-  assert.equal(parseUcn("0.000000000001"), 1n);
-  assert.equal(parseUcn("0.0000000000001"), null); // more than 12 decimals
-  for (const bad of ["", "-1", "1e5", "abc", "1.2.3"]) assert.equal(parseUcn(bad), null, bad);
-  assert.equal(formatUcn(1_500_000_000_000n), "1.5");
-  assert.equal(formatUcn(1234n * UNIT + 567_891_000_000n), "1,234.5678");
-  assert.equal(formatUcn(0n), "0");
-});
-
-test("0.01 UCN is always kept back for fees", () => {
-  assert.equal(spendable(5n * UNIT), 5n * UNIT - UNIT / 100n);
-  assert.equal(spendable(UNIT / 100n), 0n);
-  assert.equal(spendable(0n), 0n);
+test("amounts for 6- and 18-decimal coins", () => {
+  assert.equal(parseAmount("1.5", 6), 1_500_000n);
+  assert.equal(parseAmount("1,000", 18), 1000n * 10n ** 18n);
+  assert.equal(parseAmount("0.000001", 6), 1n);
+  assert.equal(parseAmount("0.0000001", 6), null); // more decimals than the coin has
+  for (const bad of ["", "-1", "1e5", "abc", "1.2.3"]) assert.equal(parseAmount(bad, 18), null, bad);
+  assert.equal(formatAmount(1_500_000n, 6), "1.5");
+  assert.equal(formatAmount(1234n * 10n ** 18n + 567_891_000_000_000_000n, 18, 4), "1,234.5678");
+  assert.equal(formatAmount(0n, 18), "0");
 });
 
 test("naira parsing and the escrow's naira rule", () => {
   assert.equal(parseNairaToKobo("₦1,500.5"), 150050n);
-  assert.equal(parseNairaToKobo("1500"), 150000n);
   assert.equal(parseNairaToKobo("1.234"), null);
   assert.equal(formatKobo(300_000n), "₦3,000.00");
-  // 2 UCN at ₦1,500 = ₦3,000 (matches pallet test happy_path_moves_ucn_to_buyer)
-  assert.equal(nairaForKobo(2n * UNIT, 150_000n), 300_000n);
-  assert.equal(nairaForKobo(1n, 999n), 0n);
+  // Matches the contract test: 100 USDT (18 decimals) at ₦1,500 = ₦150,000.00
+  assert.equal(nairaForKobo(100n * 10n ** 18n, 150_000n, 18), 15_000_000n);
+  // 250.5 cNGN (6 decimals) at ₦1 = ₦250.50
+  assert.equal(nairaForKobo(250_500_000n, 100n, 6), 25_050n);
 });

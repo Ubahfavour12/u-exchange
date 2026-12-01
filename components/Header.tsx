@@ -2,15 +2,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useApp } from "./Providers.tsx";
+import { NETWORKS, isTestNetwork } from "@/lib/networks.ts";
 
 const LINKS = [["/", "Dashboard"], ["/p2p", "P2P"], ["/send", "Send"], ["/receive", "Receive"], ["/verify", "Verify"], ["/bank", "Bank"]] as const;
 
 export function Header() {
   const path = usePathname();
-  const { connected, block, isDev, chainName } = useApp();
+  const { connected } = useApp();
+  const test = NETWORKS.some(isTestNetwork);
   return (
     <>
-      {isDev && <div className="testnet">Test network ({chainName}): coins here have no real value.</div>}
+      {test && <div className="testnet">Test networks: coins here have no real value.</div>}
       <header className="header">
         <div className="wrap">
           <Link href="/" className="logo" aria-label="U-Exchange home">U-<span>Exchange</span></Link>
@@ -20,8 +22,8 @@ export function Header() {
             ))}
           </nav>
           <span className="status" aria-live="polite">
-            <span className={`dot ${connected ? "on" : ""}`} aria-hidden="true" />
-            {connected ? `uchain #${block.toLocaleString()}` : "Connecting…"}
+            <span className={`dot ${connected.length ? "on" : ""}`} aria-hidden="true" />
+            {!NETWORKS.length ? "No networks yet" : connected.length ? `${connected.length} of ${NETWORKS.length} networks online` : "Connecting…"}
           </span>
         </div>
       </header>

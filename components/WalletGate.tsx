@@ -5,8 +5,8 @@ import { MIN_PASSWORD, newRecoveryPhrase, saveWallet, unlock } from "@/lib/walle
 
 /** Shows children only once there is an unlocked wallet; otherwise create, import or unlock. */
 export function WalletGate({ children }: { children: ReactNode }) {
-  const { address, pair, setWallet } = useApp();
-  if (address && pair) return <>{children}</>;
+  const { address, account, setWallet } = useApp();
+  if (address && account) return <>{children}</>;
   return (
     <div className="wrap section" style={{ maxWidth: 560 }}>
       {address ? <Unlock address={address} onDone={(p) => setWallet(p.address, p)} /> : <Setup onDone={(p) => setWallet(p.address, p)} />}
@@ -46,7 +46,7 @@ function Setup({ onDone }: Done) {
   if (mode === "choose") return (
     <div className="card pad">
       <h1>Welcome to U-Exchange</h1>
-      <p>Your wallet lives on this device. Only you hold the key, so only you can move your UCN.</p>
+      <p>Your wallet lives on this device. Only you hold the key, so only you can move your coins. The same address works on every network U-Exchange supports.</p>
       <div className="row" style={{ marginTop: 16 }}>
         <button className="btn" onClick={() => { setPhrase(newRecoveryPhrase()); setMode("create"); }}>Create a new wallet</button>
         <button className="btn secondary" onClick={() => setMode("import")}>I have a recovery phrase</button>

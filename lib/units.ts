@@ -1,20 +1,18 @@
-// UCN has 12 decimals on uchain; naira prices are kept in kobo. All amounts are BigInt so nothing rounds silently.
-export const DECIMALS = 12;
-export const UNIT = 10n ** BigInt(DECIMALS);
+// Coin amounts are BigInt in the coin's smallest unit (USDT has 6 decimals, ETH and BNB 18); naira is in kobo.
 
-/** "1.5" -> 1_500_000_000_000n. Returns null for anything that isn't a plain positive amount. */
-export function parseUcn(text: string): bigint | null {
+/** "1.5" with 6 decimals -> 1_500_000n. Null for anything that isn't a plain positive amount. */
+export function parseAmount(text: string, decimals: number): bigint | null {
   const s = text.trim().replace(/,/g, "");
   const m = s.match(/^(\d+)(?:\.(\d+))?$/);
-  if (!m || (m[2]?.length ?? 0) > DECIMALS) return null;
-  return BigInt(m[1]) * UNIT + BigInt((m[2] ?? "").padEnd(DECIMALS, "0") || "0");
+  if (!m || (m[2]?.length ?? 0) > decimals) return null;
+  return BigInt(m[1]) * 10n ** BigInt(decimals) + BigInt((m[2] ?? "").padEnd(decimals, "0") || "0");
 }
 
-/** 1_500_000_000_000n -> "1.5" (up to `maxDp` decimals, rounded down). */
-export function formatUcn(units: bigint, maxDp = 4): string {
-  const whole = units / UNIT;
-  const frac = (units % UNIT).toString().padStart(DECIMALS, "0").slice(0, maxDp).replace(/0+$/, "");
-  return whole.toLocaleString("en-NG") + (frac ? "." + frac : "");
+/** 1_500_000n with 6 decimals -> "1.5" (up to `maxDp` decimals, rounded down). */
+export function formatAmount(units: bigint, decimals: number, maxDp = 6): string {
+  const base = 10n ** BigInt(decimals);
+  const frac = (units % base).toString().padStart(decimals, "0").slice(0, maxDp).replace(/0+$/, "");
+  return (units / base).toLocaleString("en-NG") + (frac ? "." + frac : "");
 }
 
 /** "1,500.50" naira -> 150050n kobo. */
@@ -28,9 +26,5 @@ export function parseNairaToKobo(text: string): bigint | null {
 export const formatKobo = (kobo: bigint) =>
   "₦" + (kobo / 100n).toLocaleString("en-NG") + "." + (kobo % 100n).toString().padStart(2, "0");
 
-/** Kept back from Send/Sell so the wallet can always pay network fees (also the size of the KYC fee top-up). */
-export const FEE_RESERVE = UNIT / 100n; // 0.01 UCN
-export const spendable = (free: bigint) => (free > FEE_RESERVE ? free - FEE_RESERVE : 0n);
-
-/** Same rule as the chain's escrow: naira owed, rounded down. Keep in step with pallet `naira_for`. */
-export const nairaForKobo = (amount: bigint, priceKobo: bigint) => (amount * priceKobo) / UNIT;
+/** Same rule as the escrow contract's nairaFor: naira owed, rounded down. */
+export const nairaForKobo = (amount: bigint, priceKobo: bigint, decimals: number) => (amount * priceKobo) / 10n ** BigInt(decimals);

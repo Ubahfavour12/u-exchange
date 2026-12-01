@@ -1,30 +1,31 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import type { KeyringPair } from "@polkadot/keyring/types";
-import { getApi } from "@/lib/chain.ts";
+import type { Address, LocalAccount } from "viem";
+import { clientFor, erc20Abi, escrowAbi } from "@/lib/tx.ts";
+import { NETWORKS, type Network } from "@/lib/networks.ts";
 import { storedAddress } from "@/lib/wallet.ts";
 import { callKyc, type KycStatus } from "@/lib/kyc.ts";
 
-export type Offer = { id: number; seller: string; remaining: bigint; priceKobo: bigint; minTrade: bigint };
-export type TradeStatus = "Open" | "Paid" | "Disputed" | "Released" | "Cancelled" | "Refunded";
+export const STATUSES = ["None", "Open", "Paid", "Disputed", "Released", "Cancelled", "Refunded"] as const;
+export type TradeStatus = (typeof STATUSES)[number];
+export type Offer = { chainId: number; id: number; seller: Address; token: Address; remaining: bigint; priceKobo: bigint; minTrade: bigint };
 export type Trade = {
-  id: number; offerId: number; seller: string; buyer: string; amount: bigint;
-  nairaKobo: bigint; status: TradeStatus; deadline: number;
+  chainId: number; id: number; offerId: number; seller: Address; buyer: Address; token: Address;
+  amount: bigint; fee: bigint; nairaKobo: bigint; deadline: number; status: TradeStatus;
 };
+/** chainId -> coin symbol -> balance in smallest units */
+export type Balances = Record<number, Record<string, bigint>>;
 
 type Ctx = {
-  address: string | null;
-  pair: KeyringPair | null;
-  setWallet: (address: string | null, pair: KeyringPair | null) => void;
-  connected: boolean;
-  chainName: string;
-  isDev: boolean;
-  block: number;
-  free: bigint;
-  held: bigint;
+  address: Address | null;
+  account: LocalAccount | null;
+  setWallet: (address: Address | null, account: LocalAccount | null) => void;
+  connected: number[]; // chain ids answering right now
+  now: number; // latest block time (seconds) on any network
+  balances: Balances;
   offers: Offer[];
   trades: Trade[];
-  /** Identity check for the unlocked wallet; null until loaded or if it couldn't be loaded. */
+  refresh: () => void;
   kyc: KycStatus | null;
   refreshKyc: () => void;
 };
@@ -32,76 +33,74 @@ type Ctx = {
 const C = createContext<Ctx | null>(null);
 export const useApp = () => useContext(C)!;
 
-const big = (v: { toString(): string }) => BigInt(v.toString());
+async function readNetwork(n: Network, address: Address | null) {
+  const pub = clientFor(n);
+  const read = (functionName: string, args: unknown[] = []) => pub.readContract({ address: n.escrow, abi: escrowAbi, functionName, args }) as Promise<any>;
+  const [block, nextOffer, nextTrade] = await Promise.all([pub.getBlock(), read("nextOfferId"), read("nextTradeId")]);
+  // shortcut: reads every offer and trade each refresh; switch to an event indexer once there are hundreds.
+  const [rawOffers, rawTrades] = await Promise.all([
+    Promise.all(Array.from({ length: Number(nextOffer) }, (_, i) => read("offers", [BigInt(i)]))),
+    Promise.all(Array.from({ length: Number(nextTrade) }, (_, i) => read("trades", [BigInt(i)]))),
+  ]);
+  const zero = "0x0000000000000000000000000000000000000000";
+  const offers: Offer[] = rawOffers.flatMap((o, id) => (o[0] === zero ? [] : [{
+    chainId: n.chain.id, id, seller: o[0], token: o[1], remaining: o[2], priceKobo: o[4], minTrade: o[5],
+  }]));
+  const trades: Trade[] = rawTrades.map((t, id) => ({
+    chainId: n.chain.id, id, offerId: Number(t[0]), seller: t[1], buyer: t[2], token: t[3], amount: t[4], fee: t[5],
+    nairaKobo: t[6], deadline: Number(t[7]), status: STATUSES[t[8]],
+  }));
+  const balances: Record<string, bigint> = {};
+  if (address) {
+    await Promise.all(n.coins.map(async (c) => {
+      balances[c.symbol] = c.address
+        ? await pub.readContract({ address: c.address, abi: erc20Abi, functionName: "balanceOf", args: [address] })
+        : await pub.getBalance({ address });
+    }));
+  }
+  return { offers, trades, balances, time: Number(block.timestamp) };
+}
 
 export function Providers({ children }: { children: ReactNode }) {
-  const [address, setAddress] = useState<string | null>(null);
-  const [pair, setPair] = useState<KeyringPair | null>(null);
-  const [connected, setConnected] = useState(false);
-  const [chainName, setChainName] = useState("");
-  const [block, setBlock] = useState(0);
-  const [free, setFree] = useState(0n);
-  const [held, setHeld] = useState(0n);
+  const [address, setAddress] = useState<Address | null>(null);
+  const [account, setAccount] = useState<LocalAccount | null>(null);
+  const [connected, setConnected] = useState<number[]>([]);
+  const [now, setNow] = useState(0);
+  const [balances, setBalances] = useState<Balances>({});
   const [offers, setOffers] = useState<Offer[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
+  const [tick, setTick] = useState(0);
   const [kyc, setKyc] = useState<KycStatus | null>(null);
+
+  useEffect(() => setAddress(storedAddress() as Address | null), []);
+  const setWallet = useCallback((a: Address | null, acc: LocalAccount | null) => { setAddress(a); setAccount(acc); }, []);
+  const refresh = useCallback(() => setTick((t) => t + 1), []);
+
   const refreshKyc = useCallback(() => {
-    if (pair) callKyc<KycStatus>(pair, "status").then(setKyc, () => setKyc(null));
-  }, [pair]);
+    if (account) callKyc<KycStatus>(account, "status").then(setKyc, () => setKyc(null));
+  }, [account]);
   useEffect(() => { setKyc(null); refreshKyc(); }, [refreshKyc]);
 
-  useEffect(() => setAddress(storedAddress()), []);
-
-  const setWallet = useCallback((a: string | null, p: KeyringPair | null) => { setAddress(a); setPair(p); }, []);
-
+  // Re-read every network every 6 seconds, and right after any change (refresh()).
   useEffect(() => {
-    let stop: (() => void) | undefined;
     let cancelled = false;
-    (async () => {
-      const api = await getApi();
+    const load = async () => {
+      const results = await Promise.allSettled(NETWORKS.map((n) => readNetwork(n, address)));
       if (cancelled) return;
-      setConnected(true);
-      setChainName((await api.rpc.system.chain()).toString());
-      api.on("disconnected", () => setConnected(false));
-      api.on("connected", () => setConnected(true));
-      stop = await api.rpc.chain.subscribeNewHeads(async (h) => {
-        setBlock(h.number.toNumber());
-        // shortcut: scans every offer and trade each block; add an indexer once there are thousands.
-        const [offerEntries, tradeEntries] = await Promise.all([
-          api.query.p2pEscrow.offers.entries(),
-          api.query.p2pEscrow.trades.entries(),
-        ]);
-        setOffers(offerEntries.flatMap(([k, v]) => {
-          if ((v as any).isNone) return [];
-          const o = (v as any).unwrap();
-          return [{ id: Number(k.args[0].toString()), seller: o.seller.toString(), remaining: big(o.remaining), priceKobo: big(o.priceKobo), minTrade: big(o.minTrade) }];
-        }).sort((a, b) => (a.priceKobo < b.priceKobo ? -1 : 1)));
-        setTrades(tradeEntries.flatMap(([k, v]) => {
-          if ((v as any).isNone) return [];
-          const t = (v as any).unwrap();
-          return [{ id: Number(k.args[0].toString()), offerId: Number(t.offerId.toString()), seller: t.seller.toString(), buyer: t.buyer.toString(), amount: big(t.amount), nairaKobo: big(t.nairaKobo), status: t.status.type as TradeStatus, deadline: Number(t.deadline.toString()) }];
-        }).sort((a, b) => b.id - a.id));
-      });
-    })().catch(() => setConnected(false));
-    return () => { cancelled = true; stop?.(); };
-  }, []);
-
-  // Balance follows the wallet address.
-  useEffect(() => {
-    if (!address) { setFree(0n); setHeld(0n); return; }
-    let stop: (() => void) | undefined;
-    getApi().then(async (api) => {
-      // Untyped chain: the subscribe form returns an unsubscribe function.
-      stop = (await api.query.system.account(address, (acc: any) => {
-        setFree(big(acc.data.free));
-        setHeld(big(acc.data.reserved)); // escrow holds show up as reserved
-      })) as unknown as () => void;
-    }).catch(() => {});
-    return () => stop?.();
-  }, [address]);
+      const ok = results.flatMap((r, i) => (r.status === "fulfilled" ? [{ n: NETWORKS[i], ...r.value }] : []));
+      setConnected(ok.map((r) => r.n.chain.id));
+      setOffers(ok.flatMap((r) => r.offers).sort((a, b) => (a.priceKobo < b.priceKobo ? -1 : 1)));
+      setTrades(ok.flatMap((r) => r.trades).sort((a, b) => b.id - a.id));
+      setBalances(Object.fromEntries(ok.map((r) => [r.n.chain.id, r.balances])));
+      if (ok.length) setNow(Math.max(...ok.map((r) => r.time)));
+    };
+    load();
+    const timer = setInterval(load, 6000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [address, tick]);
 
   return (
-    <C.Provider value={{ address, pair, setWallet, connected, chainName, isDev: /development/i.test(chainName), block, free, held, offers, trades, kyc, refreshKyc }}>
+    <C.Provider value={{ address, account, setWallet, connected, now, balances, offers, trades, refresh, kyc, refreshKyc }}>
       {children}
     </C.Provider>
   );
