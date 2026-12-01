@@ -7,13 +7,13 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 /// @title U-Exchange P2P escrow
-/// @notice Sellers lock crypto (BNB or an approved token); buyers pay naira by bank transfer off-chain;
+/// @notice Sellers lock crypto (the network's own coin, e.g. ETH or BNB, or an approved token); buyers pay naira off-chain;
 /// the seller releases, or arbiters decide a dispute by majority (2 of 3, 3 of 5).
 /// Users keep their own keys: only this contract holds coins, and only for open offers and trades.
 contract UExchangeEscrow is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    address public constant NATIVE = address(0); // BNB
+    address public constant NATIVE = address(0); // the network's own coin: ETH on Ethereum/Base, BNB on BNB Smart Chain, POL on Polygon
     uint256 public constant PAYMENT_WINDOW = 30 minutes;
     uint256 public constant MAX_FEE_BPS = 50; // 0.5%, paid by the seller only
 
