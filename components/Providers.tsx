@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import type { Address, LocalAccount } from "viem";
-import { clientFor, erc20Abi, escrowAbi } from "@/lib/tx.ts";
+import { getAddress, type Address } from "viem";
+import { injected, type Account, clientFor, erc20Abi, escrowAbi } from "@/lib/tx.ts";
 import { NETWORKS, type Network } from "@/lib/networks.ts";
 import { storedAddress } from "@/lib/wallet.ts";
 import { callKyc, type KycStatus } from "@/lib/kyc.ts";
@@ -18,8 +18,8 @@ export type Balances = Record<number, Record<string, bigint>>;
 
 type Ctx = {
   address: Address | null;
-  account: LocalAccount | null;
-  setWallet: (address: Address | null, account: LocalAccount | null) => void;
+  account: Account | null;
+  setWallet: (address: Address | null, account: Account | null) => void;
   connected: number[]; // chain ids answering right now
   now: number; // latest block time (seconds) on any network
   balances: Balances;
@@ -63,7 +63,7 @@ async function readNetwork(n: Network, address: Address | null) {
 
 export function Providers({ children }: { children: ReactNode }) {
   const [address, setAddress] = useState<Address | null>(null);
-  const [account, setAccount] = useState<LocalAccount | null>(null);
+  const [account, setAccount] = useState<Account | null>(null);
   const [connected, setConnected] = useState<number[]>([]);
   const [now, setNow] = useState(0);
   const [balances, setBalances] = useState<Balances>({});
@@ -73,7 +73,15 @@ export function Providers({ children }: { children: ReactNode }) {
   const [kyc, setKyc] = useState<KycStatus | null>(null);
 
   useEffect(() => setAddress(storedAddress() as Address | null), []);
-  const setWallet = useCallback((a: Address | null, acc: LocalAccount | null) => { setAddress(a); setAccount(acc); }, []);
+  const setWallet = useCallback((a: Address | null, acc: Account | null) => { setAddress(a); setAccount(acc); }, []);
+  // A connected wallet app can switch accounts or disconnect at any time: follow it.
+  useEffect(() => {
+    const eth = injected();
+    if (account?.type !== "json-rpc" || !eth) return;
+    const follow = (accs: Address[]) => accs[0] ? setWallet(getAddress(accs[0]), { address: getAddress(accs[0]), type: "json-rpc" }) : setWallet(storedAddress() as Address | null, null);
+    eth.on("accountsChanged", follow);
+    return () => eth.removeListener("accountsChanged", follow);
+  }, [account, setWallet]);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
 
   const refreshKyc = useCallback(() => {

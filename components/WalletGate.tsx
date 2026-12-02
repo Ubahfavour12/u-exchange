@@ -1,20 +1,44 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useApp } from "./Providers.tsx";
+import { connectInjected, injected, type Account } from "@/lib/tx.ts";
 import { MIN_PASSWORD, newRecoveryPhrase, saveWallet, unlock } from "@/lib/wallet.ts";
 
 /** Shows children only once there is an unlocked wallet; otherwise create, import or unlock. */
 export function WalletGate({ children }: { children: ReactNode }) {
   const { address, account, setWallet } = useApp();
   if (address && account) return <>{children}</>;
+  const done = (p: Account) => setWallet(p.address, p);
   return (
     <div className="wrap section" style={{ maxWidth: 560 }}>
-      {address ? <Unlock address={address} onDone={(p) => setWallet(p.address, p)} /> : <Setup onDone={(p) => setWallet(p.address, p)} />}
+      {address ? <Unlock address={address} onDone={done} /> : <Setup onDone={done} />}
+      <Connect onDone={done} />
     </div>
   );
 }
 
-type Done = { onDone: (p: Awaited<ReturnType<typeof unlock>>) => void };
+type Done = { onDone: (p: Account) => void };
+
+/** Use a wallet app the person already has. Its key never leaves that app. */
+function Connect({ onDone }: Done) {
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [has, setHas] = useState(false);
+  useEffect(() => setHas(!!injected()), []);
+  return (
+    <div className="card pad" style={{ marginTop: 16 }}>
+      <h2>Already have a wallet?</h2>
+      {has ? <>
+        <p className="muted small">Use MetaMask, Trust Wallet, Binance Web3 Wallet or any wallet app. Your key stays in that app; it will ask you to approve each step.</p>
+        {err && <p className="error" role="alert">{err}</p>}
+        <button className="btn secondary block" disabled={busy} onClick={async () => {
+          setBusy(true); setErr("");
+          try { onDone(await connectInjected()); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+        }}>{busy ? "Waiting for your wallet…" : "Connect wallet"}</button>
+      </> : <p className="muted small">To use MetaMask, Trust Wallet or Binance Web3 Wallet, open this site in that app's built-in browser (or install the MetaMask browser extension), then come back here.</p>}
+    </div>
+  );
+}
 
 function Unlock({ address, onDone }: Done & { address: string }) {
   const [pw, setPw] = useState("");

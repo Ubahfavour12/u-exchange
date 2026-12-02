@@ -1,5 +1,5 @@
 "use client";
-import type { LocalAccount } from "viem";
+import { signMessage, type Account } from "@/lib/tx.ts";
 import { signedBody } from "@/supabase/functions/uex-kyc/signed.ts";
 
 export const KYC_URL =
@@ -10,13 +10,14 @@ export type KycStatus = {
   verified_at?: string; limit_kobo: number; // per-trade naira limit in kobo (0 = not verified)
 };
 
+// shortcut: a connected wallet shows a signature prompt on every call; step 3 adds a sign-once session.
 // shortcut: still signs uchain-style requests the server can't verify for EVM wallets yet; step 3 switches the server to EVM signatures.
 /** Sends a request signed by the user's wallet. Throws the server's own message on failure. */
-export async function callKyc<T>(account: LocalAccount, action: string, data: unknown = {}): Promise<T> {
+export async function callKyc<T>(account: Account, action: string, data: unknown = {}): Promise<T> {
   const res = await fetch(KYC_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: await signedBody(account.address, action, data, (message) => account.signMessage({ message })),
+    body: await signedBody(account.address, action, data, (message) => signMessage(account, message)),
   });
   const body = await res.json().catch(() => ({ error: "Couldn't reach U-Exchange. Check your connection." }));
   if (!res.ok) throw new Error(body.error ?? "Something went wrong.");

@@ -6,7 +6,7 @@ import { WalletGate } from "@/components/WalletGate.tsx";
 import { CopyAddress, Status, short } from "@/components/bits.tsx";
 import { NoNetworks } from "@/components/CoinPicker.tsx";
 import { useTx } from "@/components/useTx.ts";
-import { forgetWallet, localFaucet } from "@/lib/wallet.ts";
+import { forgetWallet, localFaucet, storedAddress } from "@/lib/wallet.ts";
 import { NETWORKS, coinOf, isTestNetwork, networkById } from "@/lib/networks.ts";
 import { mintAbi, sendNative, write } from "@/lib/tx.ts";
 import { formatAmount, formatKobo } from "@/lib/units.ts";
@@ -112,10 +112,12 @@ function Home() {
       </div>
 
       <div className="row">
-        <button className="btn ghost" onClick={() => setWallet(me, null)}>Lock wallet</button>
-        <button className="btn ghost" onClick={() => {
+        {account?.type === "json-rpc"
+          ? <button className="btn ghost" onClick={() => setWallet(storedAddress() as Address | null, null)}>Disconnect wallet</button>
+          : <button className="btn ghost" onClick={() => setWallet(me, null)}>Lock wallet</button>}
+        {account?.type === "local" && <button className="btn ghost" onClick={() => {
           if (confirm("Remove this wallet from this device? You'll need your 12-word recovery phrase to get it back.")) { forgetWallet(); setWallet(null, null); }
-        }}>Remove from this device</button>
+        }}>Remove from this device</button>}
       </div>
     </div>
   );
